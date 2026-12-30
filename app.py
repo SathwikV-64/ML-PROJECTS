@@ -1,121 +1,285 @@
+
 import streamlit as st
 import pandas as pd
-from pathlib import Path
-from sklearn.pipeline import Pipeline
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
 
-st.set_page_config(page_title="Sales & Sentiment Dashboard", page_icon="📊", layout="wide")
-st.title("📊 Advanced Sales & Customer Sentiment Dashboard")
-st.write("Explore sales performance, filter customer feedback, and predict review sentiment.")
+st.set_page_config(
+    page_title="Sales Time Series Dashboard",
+    page_icon="📊",
+    layout="wide"
+)
 
-DATA_PATH = Path(__file__).parent / "data" / "sales_reviews.csv"
+st.title("📊 Sales Time Series Analysis Dashboard")
+st.write("Interactive sales analysis with multiple filters and forecasting.")
 
-@st.cache_data
-def load_data():
-    df = pd.read_csv(DATA_PATH, parse_dates=["Date"])
-    df["Revenue"] = df["Quantity"] * df["Unit_Price"]
-    return df
+# Generate sample dataset
+np.random.seed(42)
 
-@st.cache_resource
-def train_model(reviews, labels):
-    model = Pipeline([
-        ("tfidf", TfidfVectorizer(ngram_range=(1, 2), lowercase=True)),
-        ("classifier", LogisticRegression(max_iter=1000, class_weight="balanced"))
-    ])
-    model.fit(reviews, labels)
-    return model
+dates = pd.date_range("2023-01-01", "2025-12-31")
 
-data = load_data()
-model = train_model(data["Review"], data["Sentiment"])
+n = len(dates)
 
-st.sidebar.header("🔎 Dashboard Filters")
-st.sidebar.caption("All selections are applied to the KPIs, charts, and table.")
+df = pd.DataFrame({
+    "Date": dates,
+    "Sales": np.random.randint(1000, 10000, n),
+    "Region": np.random.choice(
+        ["North", "South", "East", "West"], n),
+    "Product": np.random.choice(
+        ["Laptop", "Mobile", "Tablet", "Headphones"], n),
+    "Category": np.random.choice(
+        ["Electronics", "Accessories", "Devices"], n),
+    "Payment": np.random.choice(
+        ["Cash", "UPI", "Card", "Net Banking"], n),
+    "Customer_Type": np.random.choice(
+        ["New", "Returning"], n),
+    "Quantity": np.random.randint(1, 10, n)
+})
 
-date_min, date_max = data.Date.min().date(), data.Date.max().date()
-date_range = st.sidebar.date_input("Date range", (date_min, date_max), min_value=date_min, max_value=date_max)
+df["Profit"] = (df["Sales"] * np.random.uniform(
+    0.05, 0.30, n)).round(2)
 
-def multi_filter(label, column):
-    options = sorted(data[column].dropna().unique().tolist())
-    return st.sidebar.multiselect(label, options, default=options)
+df["Year"] = df["Date"].dt.year
+df["Month"] = df["Date"].dt.month_name()
+df["Day"] = df["Date"].dt.day_name()
 
-products = multi_filter("Product", "Product")
-categories = multi_filter("Category", "Category")
-regions = multi_filter("Region", "Region")
-channels = multi_filter("Sales channel", "Sales_Channel")
-payments = multi_filter("Payment method", "Payment_Method")
-sentiments = multi_filter("Sentiment", "Sentiment")
+# Sidebar filters
+st.sidebar.header("🔍 Dashboard Filters")
 
-st.sidebar.subheader("Numeric filters")
-price_range = st.sidebar.slider("Unit price (₹)", int(data.Unit_Price.min()), int(data.Unit_Price.max()), (int(data.Unit_Price.min()), int(data.Unit_Price.max())))
-quantity_range = st.sidebar.slider("Quantity", int(data.Quantity.min()), int(data.Quantity.max()), (int(data.Quantity.min()), int(data.Quantity.max())))
-revenue_range = st.sidebar.slider("Order revenue (₹)", int(data.Revenue.min()), int(data.Revenue.max()), (int(data.Revenue.min()), int(data.Revenue.max())))
-rating_range = st.sidebar.slider("Customer rating", 1, 5, (1, 5))
-search_text = st.sidebar.text_input("Search review text")
+# Date filter
+st.sidebar.subheader("Date Filter")
 
-filtered = data.copy()
-if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
-    filtered = filtered[filtered.Date.dt.date.between(date_range[0], date_range[1])]
-filtered = filtered[
-    filtered.Product.isin(products) & filtered.Category.isin(categories) &
-    filtered.Region.isin(regions) & filtered.Sales_Channel.isin(channels) &
-    filtered.Payment_Method.isin(payments) & filtered.Sentiment.isin(sentiments) &
-    filtered.Unit_Price.between(*price_range) & filtered.Quantity.between(*quantity_range) &
-    filtered.Revenue.between(*revenue_range) & filtered.Rating.between(*rating_range)
+start_date = st.sidebar.date_input(
+    "Start Date", df["Date"].min().date()
+)
+
+end_date = st.sidebar.date_input(
+    "End Date", df["Date"].max().date()
+)
+
+# Region filter
+region = st.sidebar.multiselect(
+    "Select Region",
+    df["Region"].unique(),
+    default=list(df["Region"].unique())
+)
+
+# Product filter
+product = st.sidebar.multiselect(
+    "Select Product",
+    df["Product"].unique(),
+    default=list(df["Product"].unique())
+)
+
+# Category filter
+category = st.sidebar.multiselect(
+    "Select Category",
+    df["Category"].unique(),
+    default=list(df["Category"].unique())
+)
+
+# Payment filter
+payment = st.sidebar.multiselect(
+    "Payment Method",
+    df["Payment"].unique(),
+    default=list(df["Payment"].unique())
+)
+
+# Customer filter
+customer = st.sidebar.multiselect(
+    "Customer Type",
+    df["Customer_Type"].unique(),
+    default=list(df["Customer_Type"].unique())
+)
+
+# Sales range filter
+min_sales = int(df["Sales"].min())
+max_sales = int(df["Sales"].max())
+
+sales_range = st.sidebar.slider(
+    "Sales Range",
+    min_sales,
+    max_sales,
+    (min_sales, max_sales)
+)
+
+# Quantity filter
+quantity = st.sidebar.slider(
+    "Quantity",
+    1, 9, (1, 9)
+)
+
+# Apply filters
+filtered = df[
+    (df["Date"].dt.date >= start_date) &
+    (df["Date"].dt.date <= end_date) &
+    (df["Region"].isin(region)) &
+    (df["Product"].isin(product)) &
+    (df["Category"].isin(category)) &
+    (df["Payment"].isin(payment)) &
+    (df["Customer_Type"].isin(customer)) &
+    (df["Sales"].between(*sales_range)) &
+    (df["Quantity"].between(*quantity))
 ]
-if search_text.strip():
-    filtered = filtered[filtered.Review.str.contains(search_text.strip(), case=False, na=False)]
-if st.sidebar.button("Reset all filters"):
-    st.rerun()
 
-st.subheader("Key Performance Indicators")
-a, b, c, d, e = st.columns(5)
-a.metric("Total Revenue", f"₹{filtered.Revenue.sum():,.0f}")
-b.metric("Orders", f"{len(filtered):,}")
-c.metric("Units Sold", f"{filtered.Quantity.sum():,}")
-d.metric("Average Rating", f"{filtered.Rating.mean():.2f}/5" if len(filtered) else "N/A")
-e.metric("Positive Reviews", f"{filtered.Sentiment.eq('Positive').mean()*100:.1f}%" if len(filtered) else "N/A")
+# Dashboard metrics
+st.subheader("📌 Sales Overview")
 
 if filtered.empty:
-    st.warning("No records match these filters. Please change or reset the filters.")
-else:
-    st.subheader("Sales and Sentiment Charts")
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Revenue by product**")
-        st.bar_chart(filtered.groupby("Product").Revenue.sum().sort_values(ascending=False))
-    with right:
-        st.markdown("**Sentiment distribution**")
-        st.bar_chart(filtered.Sentiment.value_counts())
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Monthly revenue trend**")
-        monthly = filtered.assign(Month=filtered.Date.dt.to_period("M").astype(str)).groupby("Month").Revenue.sum()
-        st.line_chart(monthly)
-    with right:
-        st.markdown("**Revenue by category**")
-        st.bar_chart(filtered.groupby("Category").Revenue.sum().sort_values(ascending=False))
+    st.warning("No data available for selected filters.")
+    st.stop()
 
-    st.subheader("Filtered Sales Records")
-    st.dataframe(filtered.sort_values("Date", ascending=False), use_container_width=True, hide_index=True)
-    st.download_button("⬇️ Download filtered data as CSV", filtered.to_csv(index=False).encode("utf-8"), "filtered_sales_sentiment.csv", "text/csv")
+col1, col2, col3, col4 = st.columns(4)
 
-st.divider()
-st.subheader("🤖 Live Customer Review Sentiment Prediction")
-review = st.text_area("Enter a customer review", placeholder="The product is excellent and delivery was fast.")
-if st.button("Analyze review", type="primary"):
-    if review.strip():
-        prediction = model.predict([review])[0]
-        probabilities = model.predict_proba([review])[0]
-        class_names = model.named_steps["classifier"].classes_
-        confidence = probabilities[list(class_names).index(prediction)] * 100
-        if prediction == "Positive":
-            st.success(f"Predicted sentiment: {prediction} | Model confidence: {confidence:.1f}%")
-        elif prediction == "Negative":
-            st.error(f"Predicted sentiment: {prediction} | Model confidence: {confidence:.1f}%")
-        else:
-            st.info(f"Predicted sentiment: {prediction} | Model confidence: {confidence:.1f}%")
+col1.metric("Total Sales", f"₹{filtered['Sales'].sum():,.0f}")
+col2.metric("Total Profit", f"₹{filtered['Profit'].sum():,.0f}")
+col3.metric("Total Quantity", int(filtered["Quantity"].sum()))
+col4.metric("Total Orders", len(filtered))
+
+# Analysis selection
+st.sidebar.subheader("📈 Analysis Type")
+
+analysis = st.sidebar.selectbox(
+    "Choose Analysis",
+    [
+        "Daily Sales",
+        "Monthly Sales",
+        "Yearly Sales",
+        "Sales Trend",
+        "Moving Average",
+        "Region Analysis",
+        "Product Analysis",
+        "Profit Analysis",
+        "Sales Forecast"
+    ]
+)
+
+st.subheader(analysis)
+
+# Daily Sales
+if analysis == "Daily Sales":
+
+    daily = filtered.groupby("Date")["Sales"].sum()
+
+    st.line_chart(daily)
+
+# Monthly Sales
+elif analysis == "Monthly Sales":
+
+    monthly = filtered.set_index("Date").resample("ME")["Sales"].sum()
+
+    st.bar_chart(monthly)
+
+# Yearly Sales
+elif analysis == "Yearly Sales":
+
+    yearly = filtered.groupby("Year")["Sales"].sum()
+
+    st.bar_chart(yearly)
+
+# Sales Trend
+elif analysis == "Sales Trend":
+
+    daily = filtered.groupby("Date")["Sales"].sum()
+
+    fig, ax = plt.subplots()
+    ax.plot(daily.index, daily.values, label="Sales")
+    ax.set_title("Daily Sales Trend")
+    ax.legend()
+    plt.xticks(rotation=45)
+    st.pyplot(fig)
+
+# Moving Average
+elif analysis == "Moving Average":
+
+    daily = filtered.groupby("Date")["Sales"].sum()
+
+    ma = daily.rolling(7).mean()
+
+    fig, ax = plt.subplots()
+    ax.plot(daily.index, daily.values, label="Sales")
+    ax.plot(ma.index, ma.values, label="7 Day Average")
+    ax.legend()
+    st.pyplot(fig)
+
+# Region Analysis
+elif analysis == "Region Analysis":
+
+    region_sales = filtered.groupby("Region")["Sales"].sum()
+
+    st.bar_chart(region_sales)
+
+# Product Analysis
+elif analysis == "Product Analysis":
+
+    product_sales = filtered.groupby("Product")["Sales"].sum()
+
+    st.bar_chart(product_sales)
+
+# Profit Analysis
+elif analysis == "Profit Analysis":
+
+    profit = filtered.groupby("Date")["Profit"].sum()
+
+    st.line_chart(profit)
+
+# Sales Forecast
+elif analysis == "Sales Forecast":
+
+    daily = filtered.groupby("Date")["Sales"].sum()
+
+    if len(daily) < 2:
+        st.warning("Select more dates to generate a forecast.")
     else:
-        st.warning("Please enter a review.")
+        daily = daily.sort_index()
 
-st.caption("Educational demo using a small synthetic dataset. Predictions and confidence scores are not suitable for business-critical decisions.")
+        X = np.arange(len(daily)).reshape(-1, 1)
+        y = daily.values
+
+        model = LinearRegression()
+        model.fit(X, y)
+
+        days = st.slider("Forecast Days", 7, 90, 30)
+
+        future_X = np.arange(
+            len(daily), len(daily) + days
+        ).reshape(-1, 1)
+
+        predictions = model.predict(future_X)
+
+        future_dates = pd.date_range(
+            daily.index[-1] + pd.Timedelta(days=1),
+            periods=days
+        )
+
+        forecast = pd.DataFrame({
+            "Date": future_dates,
+            "Predicted Sales": predictions.round(2)
+        })
+
+        fig, ax = plt.subplots()
+        ax.plot(daily.index, daily.values, label="Actual Sales")
+        ax.plot(future_dates, predictions,
+                label="Predicted Sales", color="red")
+        ax.legend()
+        ax.set_title("Future Sales Forecast")
+        plt.xticks(rotation=45)
+        st.pyplot(fig)
+
+        st.dataframe(forecast)
+
+# Dataset
+st.subheader("📋 Filtered Sales Dataset")
+
+st.dataframe(filtered, use_container_width=True)
+
+# Download CSV
+st.download_button(
+    "⬇ Download Filtered Dataset",
+    filtered.to_csv(index=False),
+    "filtered_sales_data.csv",
+    "text/csv"
+)
+
+st.success("Sales Analysis Completed Successfully!")
